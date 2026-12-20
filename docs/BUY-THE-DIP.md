@@ -1,0 +1,51 @@
+# Buy the Dip (live-only, SPX500)
+
+Python package: `muse_bot`. Configuration: `config/buy-the-dip.toml` (`enabled = false`, `live_enabled = false` by default).
+
+## Strategy summary
+
+- Long-only compound **−0.5%** down-steps from P0; frozen campaign TP on every leg.
+- Deeper leg notional scales as `base × notional_growth^down_index` (default **1.10**).
+- Re-armed down rungs use at most `(1 - dip.new_rung_cap_reserve_fraction)` of `live.max_open_long_notional_usd` (default **50%**).
+- Live entries use **streamed** bid/ask only (`wss://ws.etoro.com/ws`). If the socket is down or the latest quote is older than `max_quote_age_minutes`, the bot **pauses** opens/closes (logs reason) until fresh stream quotes return.
+- REST `EtoroClient` is used for `live-check`, instrument resolution, portfolio reconciliation, and orders (including native broker TP).
+
+## Activation phrase
+
+```
+start [at <price>] [new] <amount> buy the dip SPX500 TP <tp>
+```
+
+Examples:
+
+```bash
+muse-bot phrase "start 500 buy the dip SPX500 TP 6950"
+muse-bot start --live "start 500 buy the dip SPX500 TP 6950"
+```
+
+## CLI
+
+```bash
+muse-bot live-check
+muse-bot status
+muse-bot run          # single process: WebSocket + ticks + heartbeat + JSONL events
+muse-bot tick         # one-shot tick (stream quotes must already be in the DB)
+```
+
+Heartbeat: `.muse-bot/heartbeat.json`  
+Events: `.muse-bot/events.jsonl`
+
+## Environment
+
+| Variable | Purpose |
+|----------|---------|
+| `ETORO_API_KEY` | API key (REST + WebSocket auth) |
+| `ETORO_BUY_THE_DIP_USER_KEY` | Trading user key (default for WebSocket auth) |
+| `ETORO_UTILITY_USER_KEY` | Optional override for WebSocket auth only |
+| `ETORO_BUY_THE_DIP_PORTFOLIO_NAME` | Optional portfolio name override |
+
+`ETORO_USER_KEY` is **never** read; remove it from the environment before running.
+
+## Quote freshness
+
+`config/quote-freshness.toml` → `[quote_freshness] max_quote_age_minutes` (default **3**). No REST quote fallback and no candle fallback in muse-bot.

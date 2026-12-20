@@ -1,0 +1,60 @@
+# Buy the Dip — long-only SPX500 ladder. Defaults OFF for safe checkout.
+
+[campaign]
+# Master switch: when false, live-check and run refuse to trade.
+enabled = false
+# Candle interval label (legacy); live muse-bot does not use candle quote fallback.
+interval = "OneMinute"
+# Half-spread in ticks added in replay-only paths; live uses streamed bid/ask.
+spread_ticks = 0.0
+# Hours after activation during which new ladder legs may still be added.
+entry_window_hours = 48
+
+[activation]
+# Expected manual phrase prefix (documentation / validation hint).
+phrase_prefix = "start buy the dip"
+
+[policies]
+# Intrabar ordering when simulating bar paths (live uses single-tick degenerate bars).
+intrabar_path = "open_high_low_close"
+# Gap policy for bar simulation (not used in live stream mode).
+gap_policy = "fill_all_touched"
+# Entries fill on ask; exits / TP reference bid in rules.
+entry_side = "ask"
+exit_side = "bid"
+
+[dip]
+# Compound down-steps: each rung is -down_step_pct from the prior level.
+down_step_pct = 0.5
+# Notional multiplier per deeper down index: base * notional_growth^down_index.
+notional_growth = 1.10
+# After touching a down rung, fill when ask bounces this % above post-touch low.
+down_entry_reversal_pct = 0.05
+# Maximum compound down rungs below P0 (indices 1..cap).
+down_leg_cap = 40
+# Re-arm window: only re-fill rung k when k >= max_step - rearm_window_rungs.
+rearm_window_rungs = 2
+# Reserve fraction of max notional for fresh/deeper rungs; repeats share the remainder.
+new_rung_cap_reserve_fraction = 0.50
+
+[research.sizing]
+# Base USD used in sizing helpers / tests (start amount comes from activation phrase).
+leg_notional_base_usd = 500
+
+[live]
+# Second master switch for REST orders and tick evaluation.
+live_enabled = false
+# Attach native eToro TakeProfitRate on each opened long leg.
+broker_take_profit = true
+# Must be 1; max_open_long_notional_usd is margin notional cap at 1x.
+leverage = 1
+# Minimum USD per leg (also enforced on start phrase amount).
+min_leg_notional_usd = 500
+# Maximum total open long margin notional across the BTD book.
+max_open_long_notional_usd = 10000
+# eToro agent portfolio display name for reconciliation.
+portfolio_name = "Buy th Dip-WOIJX"
+# Seconds to poll order lookup after place before marking unresolved.
+order_resolve_deadline_seconds = 12.0
+# Delay between order lookup polls.
+order_lookup_delay_seconds = 0.45

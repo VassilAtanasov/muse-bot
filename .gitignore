@@ -1,0 +1,12 @@
+.env
+.env.*
+*.sqlite
+.muse-bot/
+.tradingbot/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+.venv/
