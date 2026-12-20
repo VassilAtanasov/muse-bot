@@ -1,0 +1,4 @@
+# Streamed quote age gate (WebSocket only; no REST quote fallback).
+
+[quote_freshness]
+max_quote_age_minutes = 3.0
