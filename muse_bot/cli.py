@@ -13,7 +13,11 @@ from muse_bot.buy_the_dip.config import load_buy_the_dip_config
 from muse_bot.buy_the_dip.constants import DEFAULT_CONFIG_PATH
 from muse_bot.buy_the_dip.live import assess_live_activation
 from muse_bot.buy_the_dip.live_check import run_live_check
-from muse_bot.buy_the_dip.live_ops import start_live_campaign, tick_all_live_campaigns
+from muse_bot.buy_the_dip.live_ops import (
+    start_live_campaign,
+    stop_live_campaigns,
+    tick_all_live_campaigns,
+)
 from muse_bot.buy_the_dip.persistence import (
     ensure_buy_the_dip_schema,
     list_live_campaign_ids,
@@ -41,12 +45,34 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("live-check", help="read-only portfolio + activation gate")
 
     phrase = sub.add_parser("phrase", help="parse activation phrase (dry run)")
-    phrase.add_argument("text", help='e.g. "start 500 buy the dip SPX500 TP 6950"')
+    phrase.add_argument("text", help='e.g. "start 100 buy the dip SPX500 TP 6950"')
 
     start = sub.add_parser("start", help="start a live campaign")
     start.add_argument("phrase_parts", nargs=argparse.REMAINDER, help="activation phrase tokens")
     start.add_argument("--at", help="ISO-8601 activation time (default: now)")
     start.add_argument("--live", action="store_true", help="required to arm live trading")
+
+    stop = sub.add_parser(
+        "stop",
+        help="halt adding legs on active live campaigns (does not close broker positions)",
+    )
+    stop.add_argument(
+        "campaign_id",
+        nargs="?",
+        default=None,
+        help="optional campaign id to stop",
+    )
+    stop.add_argument(
+        "--campaign-id",
+        dest="campaign_id_flag",
+        default=None,
+        help="campaign id to stop (alternative to positional)",
+    )
+    stop.add_argument(
+        "--symbol",
+        default=None,
+        help="only stop campaigns for this symbol",
+    )
 
     sub.add_parser("status", help="show active campaigns and latest stream quotes")
 
@@ -113,6 +139,17 @@ def _dispatch(args: argparse.Namespace) -> int:
         )
         return 0
 
+    if args.command == "stop":
+        campaign_id = args.campaign_id_flag or args.campaign_id
+        print(
+            stop_live_campaigns(
+                store=store,
+                campaign_id=campaign_id,
+                symbol=args.symbol,
+            )
+        )
+        return 0
+
     if args.command == "status":
         lines: list[str] = []
         instrument_ids: set[int] = set()
@@ -122,8 +159,10 @@ def _dispatch(args: argparse.Namespace) -> int:
                 continue
             if state.instrument_id is not None:
                 instrument_ids.add(int(state.instrument_id))
+            halt = state.halt_reason or "-"
             lines.append(
                 f"{campaign_id} symbol={state.symbol} active={state.is_active()} "
+                f"entry_enabled={state.entry_enabled} halt_reason={halt} "
                 f"instrument_id={state.instrument_id} tp={state.tp_level:g}"
             )
         if not lines:

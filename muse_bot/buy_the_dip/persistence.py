@@ -293,16 +293,19 @@ def list_live_campaign_ids(
 
 def list_live_campaigns_still_adding(
     store: TradingStore,
-    symbol: str,
+    symbol: str | None = None,
     *,
     account: str | None = None,
 ) -> tuple[CampaignState, ...]:
     ensure_buy_the_dip_schema(store)
     sql = """
             SELECT campaign_id FROM buy_the_dip_campaigns
-            WHERE live_mode = 1 AND symbol = ? AND entry_enabled = 1
+            WHERE live_mode = 1 AND entry_enabled = 1
             """
-    params: list[object] = [symbol]
+    params: list[object] = []
+    if symbol is not None:
+        sql += " AND symbol = ?"
+        params.append(symbol)
     if account is not None:
         sql += f" AND {_campaign_account_sql()} = ?"
         params.append(normalize_campaign_account(account))
@@ -440,14 +443,64 @@ def persist_leg_and_campaign_atomic(
         connection.execute("COMMIT")
 
 
+def _delete_campaign_legs_in_connection(
+    connection: sqlite3.Connection,
+    campaign_id: str,
+    leg_indices: tuple[int, ...],
+) -> None:
+    for leg_index in leg_indices:
+        connection.execute(
+            "DELETE FROM buy_the_dip_positions WHERE campaign_id = ? AND leg_index = ?",
+            (campaign_id, leg_index),
+        )
+
+
+def upsert_campaign_with_leg_removals(
+    store: TradingStore,
+    state: CampaignState,
+    removed_leg_indices: tuple[int, ...] = (),
+) -> None:
+    ensure_buy_the_dip_schema(store)
+    with store._connect() as connection:
+        connection.execute("BEGIN")
+        connection.execute(
+            """
+        INSERT INTO buy_the_dip_campaigns (
+            campaign_id, symbol, instrument_id, p0, t0, entry_enabled,
+            halt_reason, halt_time, tp_level, tp_source, entry_expires_at,
+            start_amount_usd, state_json, live_mode, account
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(campaign_id) DO UPDATE SET
+            entry_enabled=excluded.entry_enabled,
+            halt_reason=excluded.halt_reason,
+            halt_time=excluded.halt_time,
+            state_json=excluded.state_json,
+            live_mode=excluded.live_mode,
+            account=excluded.account
+        """,
+            _campaign_bind_values(state),
+        )
+        for pos in state.positions:
+            connection.execute(
+                _UPSERT_POSITION_SQL,
+                _position_values(state.campaign_id, pos),
+            )
+        _delete_campaign_legs_in_connection(
+            connection, state.campaign_id, removed_leg_indices
+        )
+        connection.execute("COMMIT")
+
+
 def apply_live_start_transaction(
     store: TradingStore,
     *,
     new_state: CampaignState,
     superseded: tuple[CampaignState, ...],
+    superseded_removed_legs: dict[str, tuple[int, ...]] | None = None,
     phrase: str = "live",
 ) -> None:
     _ = phrase
+    removed_by_campaign = superseded_removed_legs or {}
     ensure_buy_the_dip_schema(store)
     with store._connect() as connection:
         connection.execute("BEGIN")
@@ -474,6 +527,11 @@ def apply_live_start_transaction(
                     _UPSERT_POSITION_SQL,
                     _position_values(prior.campaign_id, pos),
                 )
+            _delete_campaign_legs_in_connection(
+                connection,
+                prior.campaign_id,
+                removed_by_campaign.get(prior.campaign_id, ()),
+            )
         connection.execute(
             """
             INSERT INTO buy_the_dip_campaigns (

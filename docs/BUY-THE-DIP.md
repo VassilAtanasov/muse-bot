@@ -19,18 +19,26 @@ start [at <price>] [new] <amount> buy the dip SPX500 TP <tp>
 Examples:
 
 ```bash
-muse-bot phrase "start 500 buy the dip SPX500 TP 6950"
-muse-bot start --live "start 500 buy the dip SPX500 TP 6950"
+muse-bot phrase "start 100 buy the dip SPX500 TP 6950"
+muse-bot start --live "start 100 buy the dip SPX500 TP 6950"
 ```
+
+Live minimum notional per leg (including the start amount from the phrase) defaults to **$100** (`live.min_leg_notional_usd`). Amounts below that are rejected at `start`.
 
 ## CLI
 
 ```bash
 muse-bot live-check
+muse-bot stop [--symbol SYMBOL] [<campaign-id>]
 muse-bot status
 muse-bot run          # single process: WebSocket + ticks + heartbeat + JSONL events
 muse-bot tick         # one-shot tick (stream quotes must already be in the DB)
 ```
+
+### Stop vs supersede
+
+- **`muse-bot stop`** sets `entry_enabled=false` and `halt_reason=manual_stop` on matching live campaigns. Already-placed eToro positions are **not** closed; they remain tracked for reconciliation. `place_pending` legs with no broker id are removed so they cannot fire on a later tick. Works with `live_enabled=false` and without fresh stream quotes.
+- **`muse-bot start --live`** supersedes **every** other live campaign that is still adding (`entry_enabled=true`), regardless of symbol, with `halt_reason=superseded` and the same unplaced-leg cleanup. Superseded campaign ids appear in the start command output.
 
 Heartbeat: `.muse-bot/heartbeat.json`  
 Events: `.muse-bot/events.jsonl`

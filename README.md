@@ -47,15 +47,28 @@ start [at <price>] [new] <amount> buy the dip SPX500 TP <tp>
 ```
 
 ```bash
-muse-bot phrase "start 500 buy the dip SPX500 TP 6950"
-muse-bot start --live "start 500 buy the dip SPX500 TP 6950"
+muse-bot phrase "start 100 buy the dip SPX500 TP 6950"
+muse-bot start --live "start 100 buy the dip SPX500 TP 6950"
 ```
+
+Minimum leg size (start amount and each added leg) is **$100** (`live.min_leg_notional_usd` in TOML).
+
+Starting a new live campaign **supersedes** any previous campaign that is still adding legs (any symbol): entries halt with `halt_reason=superseded`, and unplaced pending legs are dropped. Open broker positions stay open with native TP.
+
+```bash
+muse-bot stop                    # halt all campaigns still adding legs
+muse-bot stop --symbol SPX500    # halt only that symbol
+muse-bot stop <campaign-id>      # halt one campaign
+```
+
+`stop` does not close eToro positions; it only stops new ladder entries and cancels legs not yet sent to the broker.
 
 ## Commands
 
 ```bash
 muse-bot live-check    # read-only portfolio + config gate
-muse-bot status        # campaigns + latest streamed quotes in SQLite
+muse-bot stop          # halt adding legs (optional --campaign-id / --symbol)
+muse-bot status        # campaigns + entry_enabled / halt_reason + stream quotes
 muse-bot run           # daemon: wss://ws.etoro.com/ws + ticks + heartbeat + JSONL log
 muse-bot tick          # one evaluation pass (quotes must come from the stream / DB)
 ```
