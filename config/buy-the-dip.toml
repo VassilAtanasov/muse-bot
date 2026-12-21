@@ -39,7 +39,7 @@ new_rung_cap_reserve_fraction = 0.50
 
 [research.sizing]
 # Base USD used in sizing helpers / tests (start amount comes from activation phrase).
-leg_notional_base_usd = 500
+leg_notional_base_usd = 100
 
 [live]
 # Second master switch for REST orders and tick evaluation.
@@ -49,7 +49,7 @@ broker_take_profit = true
 # Must be 1; max_open_long_notional_usd is margin notional cap at 1x.
 leverage = 1
 # Minimum USD per leg (also enforced on start phrase amount).
-min_leg_notional_usd = 500
+min_leg_notional_usd = 100
 # Maximum total open long margin notional across the BTD book.
 max_open_long_notional_usd = 10000
 # eToro agent portfolio display name for reconciliation.

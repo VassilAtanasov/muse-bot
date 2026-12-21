@@ -148,7 +148,7 @@ def load_buy_the_dip_config(path: Path | None = None) -> BuyTheDipConfig:
             exit_side=str(policies_raw.get("exit_side", "bid")),
         ),
         research_leg_notional_base_usd=float(
-            research.get("leg_notional_base_usd", 500.0)
+            research.get("leg_notional_base_usd", 100.0)
         ),
         live_enabled=bool(live.get("live_enabled", False)),
         live_leverage=int(live.get("leverage", DEFAULT_LIVE_LEVERAGE)),

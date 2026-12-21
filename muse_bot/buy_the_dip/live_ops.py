@@ -10,7 +10,16 @@ from muse_bot.buy_the_dip.accounts import client_from_env
 from muse_bot.buy_the_dip.broker_take_profit import plan_broker_take_profit_for_long
 from muse_bot.buy_the_dip.activation import parse_activation_phrase
 from muse_bot.buy_the_dip.config import BuyTheDipConfig
-from muse_bot.buy_the_dip.constants import HALT_START_FAILED, HALT_SUPERSEDED
+from muse_bot.buy_the_dip.campaign_halt import (
+    drop_unplaced_pending_legs,
+    halt_live_campaign_entries,
+    open_broker_positions_tracked,
+)
+from muse_bot.buy_the_dip.constants import (
+    HALT_MANUAL_STOP,
+    HALT_START_FAILED,
+    HALT_SUPERSEDED,
+)
 from muse_bot.buy_the_dip.live import assess_live_activation
 from muse_bot.buy_the_dip.live_alerts import emit_buy_the_dip_alert
 from muse_bot.buy_the_dip.live_lock import (
@@ -29,6 +38,7 @@ from muse_bot.buy_the_dip.persistence import (
     list_live_campaigns_still_adding,
     load_campaign,
     upsert_campaign,
+    upsert_campaign_with_leg_removals,
 )
 from muse_bot.buy_the_dip.campaign_bootstrap import new_paper_campaign
 from muse_bot.buy_the_dip.rules import (
@@ -133,7 +143,7 @@ def _start_live_campaign_locked(
         raise ValueError("; ".join(portfolio_reconcile.problems))
 
     prior_snapshots = tuple(
-        copy.deepcopy(c) for c in list_live_campaigns_still_adding(store, intent.symbol)
+        copy.deepcopy(c) for c in list_live_campaigns_still_adding(store, None)
     )
 
     if next_leg_exceeds_live_long_cap(
@@ -178,11 +188,13 @@ def _start_live_campaign_locked(
         if tp_plan.fail_closed:
             raise ValueError(tp_plan.skip_reason or "broker_tp_plan_fail_closed")
 
-    superseded = list(list_live_campaigns_still_adding(store, intent.symbol))
+    superseded = list(list_live_campaigns_still_adding(store, None))
+    superseded_removed_legs: dict[str, tuple[int, ...]] = {}
     for prior in superseded:
-        prior.entry_enabled = False
-        prior.halt_reason = HALT_SUPERSEDED
-        prior.halt_time = when
+        halt_live_campaign_entries(
+            prior, halt_reason=HALT_SUPERSEDED, when=when
+        )
+        superseded_removed_legs[prior.campaign_id] = drop_unplaced_pending_legs(prior)
 
     notices = list(portfolio_reconcile.notices)
     committed = False
@@ -192,6 +204,7 @@ def _start_live_campaign_locked(
             store,
             new_state=state,
             superseded=tuple(superseded),
+            superseded_removed_legs=superseded_removed_legs,
         )
         committed = True
         for prior in superseded:
@@ -228,6 +241,9 @@ def _start_live_campaign_locked(
             f"Prompt TP: {state.tp_level:g} ({state.tp_source})",
             f"Start amount USD: {intent.start_amount_usd:g}",
         ]
+        if superseded:
+            stopped_ids = ", ".join(p.campaign_id for p in superseded)
+            lines.append(f"Superseded campaigns: {stopped_ids}")
         if run_initial_tick:
             lines.append(f"Initial tick: legs_placed={tick_legs_placed}")
         return "\n".join(lines)
@@ -240,6 +256,70 @@ def _start_live_campaign_locked(
                 when=when,
             )
         raise
+
+
+def stop_live_campaigns(
+    *,
+    store: TradingStore,
+    campaign_id: str | None = None,
+    symbol: str | None = None,
+) -> str:
+    """Halt adding entries on active live campaigns; does not close broker positions."""
+    with buy_the_dip_tick_lock(buy_the_dip_tick_lock_path_for_db(store.path)):
+        return _stop_live_campaigns_locked(
+            store=store,
+            campaign_id=campaign_id,
+            symbol=symbol,
+        )
+
+
+def _stop_live_campaigns_locked(
+    *,
+    store: TradingStore,
+    campaign_id: str | None,
+    symbol: str | None,
+) -> str:
+    when = datetime.now(UTC)
+    if campaign_id is not None:
+        loaded = load_campaign(store, campaign_id)
+        candidates = []
+        if (
+            loaded is not None
+            and loaded.live_mode
+            and loaded.entry_enabled
+            and (symbol is None or loaded.symbol == symbol)
+        ):
+            candidates.append(loaded)
+    else:
+        list_symbol = symbol
+        candidates = list(list_live_campaigns_still_adding(store, list_symbol))
+
+    if not candidates:
+        return "no active campaigns to stop"
+
+    summary_lines: list[str] = []
+    for state in candidates:
+        halt_live_campaign_entries(
+            state, halt_reason=HALT_MANUAL_STOP, when=when
+        )
+        removed = drop_unplaced_pending_legs(state)
+        upsert_campaign_with_leg_removals(store, state, removed)
+        tracked = open_broker_positions_tracked(state)
+        emit_buy_the_dip_alert(
+            store,
+            "campaign_stopped",
+            campaign_id=state.campaign_id,
+            symbol=state.symbol,
+            halt_reason=HALT_MANUAL_STOP,
+            open_positions_tracked=tracked,
+            dropped_unplaced_legs=list(removed),
+        )
+        summary_lines.append(
+            f"{state.campaign_id} symbol={state.symbol} "
+            f"open_positions_tracked={tracked}"
+        )
+
+    return "Stopped campaigns:\n" + "\n".join(f"  {line}" for line in summary_lines)
 
 
 def _rollback_live_start(
